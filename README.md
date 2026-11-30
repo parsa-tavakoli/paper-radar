@@ -4,17 +4,17 @@ A weekly recommender for arXiv papers: it ingests new papers in my fields every 
 
 ## Roadmap
 
-**Current phase: 1 — Ingestion.** The pipeline is live and ran for the first time on 20 Nov 2026 (2,446 papers). GitHub dropped the first scheduled run on 23 Nov, so a backup Monday schedule was added; Phase 1 is complete once the scheduled runs on 30 Nov and 7 Dec succeed on their own.
+**Next phase: 2 — Ranking + dashboard v0.** Phase 1 is complete: the weekly pipeline has run on schedule since 23 Nov 2026 and stores every new paper in the configured categories (about 2,500–3,500 a week).
 
 | Phase | Overview | Status |
 |---|---|---|
 | 0. Setup | Repo, `uv`, lint, tests, CI, config schema | ✅ Done |
-| 1. Ingestion | arXiv API client, store, watermark, idempotent upserts, weekly GitHub Action (Mondays) | 🟢 Live, awaiting two scheduled runs |
+| 1. Ingestion | arXiv API client, store, watermark, idempotent upserts, weekly GitHub Action (Mondays) | ✅ Done |
 | 2. Ranking + dashboard v0 | Embedding cache, max-similarity scoring, This week and Archive pages | ⏳ Planned |
 | 3. Evaluation | Backfill, Label page, pooled labels, benchmark, Metrics page | ⏳ Planned |
 | 4. Learning from labels | Re-ranker, learning curve, gated retraining, model registry | ⏳ Planned |
 | 5. ML engineering | FastAPI, Docker, monitoring, Health page | ⏳ Planned |
-| 6. Go public + polish | Public repo, deployed dashboard, README, architecture diagram, demo GIF | ⏳ Planned |
+| 6. Go public + polish | Deployed public dashboard, README, architecture diagram, demo GIF | ⏳ Planned |
 | Optional | BERTopic Trends page | ⏳ Planned |
 
 ## Quickstart
