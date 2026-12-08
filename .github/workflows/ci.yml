@@ -18,7 +18,8 @@ jobs:
         with:
           enable-cache: true
       - name: Install
-        run: uv sync --locked
+        # Dashboard extra for its tests; embedding tests use a fake model, so no torch.
+        run: uv sync --locked --extra dashboard
       - name: Lint
         run: |
           uv run ruff check .

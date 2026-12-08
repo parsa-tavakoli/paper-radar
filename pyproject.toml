@@ -6,12 +6,23 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "duckdb>=2.0.1",
+    "numpy>=2.0",
     "feedparser>=6.0.14",
     "pyarrow>=26.0.1",
     "pydantic>=2.7",
     "pyyaml>=6.0",
     "requests>=2.34.2",
     "typer>=0.12",
+]
+
+[project.optional-dependencies]
+# Embedding models: needed by `radar score`, not by the dashboard.
+embed = [
+    "sentence-transformers>=3.0",
+    "torch>=2.4",
+]
+dashboard = [
+    "streamlit>=1.40",
 ]
 
 [project.scripts]
@@ -24,6 +35,15 @@ dev = [
     "responses>=0.26.3",
     "ruff>=0.6",
 ]
+
+# CPU-only PyTorch on Linux (CI): the default wheels bundle GB of unused CUDA libraries.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [build-system]
 requires = ["hatchling"]

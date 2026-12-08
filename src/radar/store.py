@@ -63,7 +63,7 @@ def partition_key(published: datetime) -> str:
     return f"{year}-W{week:02d}"
 
 
-def _paper_row(p: Paper, first_seen: datetime, now: datetime) -> dict[str, Any]:
+def paper_row(p: Paper, first_seen: datetime, now: datetime) -> dict[str, Any]:
     return {
         "id": p.id,
         "version": p.version,
@@ -77,6 +77,19 @@ def _paper_row(p: Paper, first_seen: datetime, now: datetime) -> dict[str, Any]:
         "first_seen": first_seen,
         "last_changed": now,
     }
+
+
+def _create_view(con: duckdb.DuckDBPyConnection, name: str, pattern: Path) -> None:
+    path = pattern.as_posix().replace("'", "''")
+    con.execute(f"CREATE VIEW {name} AS SELECT * FROM read_parquet('{path}')")
+
+
+def write_table_atomic(table: pa.Table, path: Path) -> None:
+    """Write a Parquet file via a temporary file, so readers never see a partial file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    pq.write_table(table, tmp, compression="zstd")
+    os.replace(tmp, path)
 
 
 def _atomic_write_bytes(path: Path, data: bytes) -> None:
@@ -98,6 +111,13 @@ class Store:
     def _partition_path(self, key: str) -> Path:
         return self.papers_dir / f"{key}.parquet"
 
+    def partition_keys(self) -> list[str]:
+        """Publication-week keys of all stored partitions, oldest first."""
+        return sorted(p.stem for p in self.papers_dir.glob("*.parquet"))
+
+    def read_partition_table(self, key: str, columns: list[str] | None = None) -> pa.Table:
+        return pq.read_table(self._partition_path(key), columns=columns)
+
     def read_partition(self, key: str) -> dict[str, dict[str, Any]]:
         path = self._partition_path(key)
         if not path.exists():
@@ -105,12 +125,8 @@ class Store:
         return {row["id"]: row for row in pq.read_table(path).to_pylist()}
 
     def _write_partition(self, key: str, rows: dict[str, dict[str, Any]]) -> None:
-        self.papers_dir.mkdir(parents=True, exist_ok=True)
         table = pa.Table.from_pylist([rows[k] for k in sorted(rows)], schema=PAPER_SCHEMA)
-        path = self._partition_path(key)
-        tmp = path.with_suffix(".parquet.tmp")
-        pq.write_table(table, tmp, compression="zstd")
-        os.replace(tmp, path)
+        write_table_atomic(table, self._partition_path(key))
 
     def upsert(self, papers: Iterable[Paper], now: datetime) -> UpsertResult:
         """Insert new papers and replace stored ones that have a newer version.
@@ -137,11 +153,11 @@ class Store:
             for p in batch:
                 stored = rows.get(p.id)
                 if stored is None:
-                    rows[p.id] = _paper_row(p, first_seen=now, now=now)
+                    rows[p.id] = paper_row(p, first_seen=now, now=now)
                     result.new += 1
                     changed = True
                 elif (p.version, p.updated) > (stored["version"], stored["updated"]):
-                    rows[p.id] = _paper_row(p, first_seen=stored["first_seen"], now=now)
+                    rows[p.id] = paper_row(p, first_seen=stored["first_seen"], now=now)
                     result.updated += 1
                     changed = True
                 else:
@@ -151,15 +167,23 @@ class Store:
         return result
 
     def connect(self) -> duckdb.DuckDBPyConnection:
-        """In-memory DuckDB connection with a `papers` view over all partitions."""
+        """In-memory DuckDB connection with views over the stored data.
+
+        `papers` always exists; `scores` and `seeds` exist once `radar score` has run.
+        """
         con = duckdb.connect()
         con.execute("SET TimeZone = 'UTC'")  # same results on any machine
         if any(self.papers_dir.glob("*.parquet")):
-            pattern = (self.papers_dir / "*.parquet").as_posix().replace("'", "''")
-            con.execute(f"CREATE VIEW papers AS SELECT * FROM read_parquet('{pattern}')")
+            _create_view(con, "papers", self.papers_dir / "*.parquet")
         else:
             con.register("_empty_papers", PAPER_SCHEMA.empty_table())
             con.execute("CREATE VIEW papers AS SELECT * FROM _empty_papers")
+        scores_dir = self.root / "scores"
+        if any(scores_dir.glob("*.parquet")):
+            _create_view(con, "scores", scores_dir / "*.parquet")
+        seeds_file = self.root / "seeds" / "seeds.parquet"
+        if seeds_file.exists():
+            _create_view(con, "seeds", seeds_file)
         return con
 
     # ---- state --------------------------------------------------------------------------

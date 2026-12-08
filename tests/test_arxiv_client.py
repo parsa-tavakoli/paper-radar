@@ -226,3 +226,29 @@ def test_retry_after_header_is_honored_and_capped():
     client.fetch_window(["cs.CV"], START, END)
 
     assert [s for s in clock.sleeps if s > 3.0] == [90.0, 600.0]
+
+
+@responses.activate
+def test_fetch_ids_returns_papers_in_requested_order(fixture_text):
+    responses.add(responses.GET, API_URL, body=fixture_text("arxiv_page.xml"))
+    papers = make_client(FakeClock()).fetch_ids(["2611.01234", "2304.07193"])
+    assert [p.id for p in papers] == ["2611.01234", "2304.07193"]
+    params = parse_qs(urlparse(responses.calls[0].request.url).query)
+    assert params["id_list"] == ["2611.01234,2304.07193"]
+
+
+@responses.activate
+def test_fetch_ids_reports_missing_ids(fixture_text):
+    responses.add(responses.GET, API_URL, body=fixture_text("arxiv_page.xml"))
+    with pytest.raises(ArxivAPIError, match="9999.99999"):
+        make_client(FakeClock()).fetch_ids(["2304.07193", "9999.99999"])
+
+
+@responses.activate
+def test_fetch_ids_retries_rate_limits():
+    responses.add(responses.GET, API_URL, status=429)
+    responses.add(responses.GET, API_URL, body=feed_xml([entry_xml("2611.00001")], total=1))
+    clock = FakeClock()
+    papers = make_client(clock, rate_limit_backoff_seconds=60.0).fetch_ids(["2611.00001"])
+    assert [p.id for p in papers] == ["2611.00001"]
+    assert 60.0 in clock.sleeps
