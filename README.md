@@ -4,13 +4,13 @@ A weekly recommender for arXiv papers: it ingests new papers in my fields every 
 
 ## Roadmap
 
-**Current phase: 2 — Ranking + dashboard v0.** Phase 1 is complete: the weekly pipeline has run on schedule since 23 Nov 2026. Phase 2 adds embedding-based ranking and the first dashboard; it is built and being reviewed before it joins the weekly run.
+**Next phase: 3 — Evaluation.** Phases 1 and 2 are complete: every Monday the pipeline ingests the week's new papers and ranks them against the seed papers (scoring has run on GitHub since 8 Dec 2026), and the dashboard shows the results.
 
 | Phase | Overview | Status |
 |---|---|---|
 | 0. Setup | Repo, `uv`, lint, tests, CI, config schema | ✅ Done |
 | 1. Ingestion | arXiv API client, store, watermark, idempotent upserts, weekly GitHub Action (Mondays) | ✅ Done |
-| 2. Ranking + dashboard v0 | Embedding cache, calibrated similarity scoring, This week and Archive pages | 🚧 In progress |
+| 2. Ranking + dashboard v0 | Embedding cache, calibrated similarity scoring, This week and Archive pages | ✅ Done |
 | 3. Evaluation | Backfill, Label page, pooled labels, benchmark, Metrics page | ⏳ Planned |
 | 4. Learning from labels | Re-ranker, learning curve, gated retraining, model registry | ⏳ Planned |
 | 5. ML engineering | FastAPI, Docker, monitoring, Health page | ⏳ Planned |
