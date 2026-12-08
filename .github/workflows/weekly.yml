@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  ingest:
+  pipeline:
     runs-on: ubuntu-latest
     timeout-minutes: 90  # room for long rate-limit backoffs
     steps:
@@ -35,7 +35,14 @@ jobs:
           enable-cache: true
 
       - name: Install
-        run: uv sync --locked --no-dev
+        run: uv sync --locked --no-dev --extra embed  # CPU-only torch on Linux
+
+      - name: Cache the embedding model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ hashFiles('config.yaml') }}
+          restore-keys: hf-
 
       - name: Check out the data branch
         run: |
@@ -58,6 +65,11 @@ jobs:
           if [ -n "$SINCE" ]; then args+=(--since "$SINCE"); fi
           uv run radar ingest "${args[@]}"
 
+      - name: Score
+        # Embeds only papers not yet in the cache and rewrites only weeks whose scores
+        # changed; changing the seeds or model rescores everything.
+        run: uv run radar score --data-dir data --summary-file "$RUNNER_TEMP/summary.txt"
+
       - name: Commit and push data
         working-directory: data
         run: |
@@ -65,7 +77,9 @@ jobs:
           if git diff --cached --quiet; then
             echo "No data changes to commit."
           else
-            git commit -q -m "$(cat "$RUNNER_TEMP/summary.txt")"
+            # First line (ingest) is the subject, the score summary goes in the body.
+            { head -n1 "$RUNNER_TEMP/summary.txt"; echo; tail -n +2 "$RUNNER_TEMP/summary.txt"; } \
+              | git commit -q -F -
             git push origin data
           fi
-          echo "### $(cat "$RUNNER_TEMP/summary.txt")" >> "$GITHUB_STEP_SUMMARY"
+          sed 's/^/- /' "$RUNNER_TEMP/summary.txt" >> "$GITHUB_STEP_SUMMARY"

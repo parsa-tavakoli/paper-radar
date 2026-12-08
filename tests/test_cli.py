@@ -34,7 +34,7 @@ def test_check_config_invalid(tmp_path):
 
 
 def test_stub_commands_exit_nonzero():
-    result = runner.invoke(app, ["score", "--config", str(REPO_CONFIG)])
+    result = runner.invoke(app, ["retrain", "--config", str(REPO_CONFIG)])
     assert result.exit_code == 1
 
 

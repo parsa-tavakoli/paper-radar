@@ -130,9 +130,47 @@ def stats(data_dir: Path = DataDirOption, weeks: int = typer.Option(8, min=1)) -
 
 
 @app.command()
-def score(config: Path = ConfigOption) -> None:
-    """Embed new papers and score them against the interest profile."""
-    _not_implemented("score", 2)
+def score(
+    config: Path = ConfigOption,
+    data_dir: Path = DataDirOption,
+    summary_file: Path | None = typer.Option(
+        None, help="Append a one-line summary here (used in the data commit message)."
+    ),
+    verbose: bool = typer.Option(False, "--verbose", "-v"),
+) -> None:
+    """Embed new papers and score every stored paper against the interest profile."""
+    from radar.arxiv_client import ArxivAPIError, ArxivClient
+    from radar.score import run_score
+    from radar.store import Store
+
+    _setup_logging(verbose)
+    cfg = _load(config)
+    try:
+        from radar.embed import SentenceTransformerEmbedder
+    except ImportError as e:  # pragma: no cover - depends on installed extras
+        typer.secho("Embedding libraries missing: run `uv sync --extra embed`.", fg="red", err=True)
+        raise typer.Exit(code=1) from e
+
+    ic = cfg.ingest
+    client = ArxivClient(
+        delay_seconds=ic.request_delay_seconds,
+        max_retries=ic.max_retries,
+        backoff_seconds=ic.retry_backoff_seconds,
+        rate_limit_backoff_seconds=ic.rate_limit_backoff_seconds,
+        max_backoff_seconds=ic.max_backoff_seconds,
+    )
+    embedder = SentenceTransformerEmbedder(cfg.embedding.model, batch_size=cfg.embedding.batch_size)
+    try:
+        report = run_score(cfg, Store(data_dir), embedder, client)
+    except (ArxivAPIError, ValueError) as e:
+        typer.secho(f"Scoring failed: {e}", fg="red", err=True)
+        raise typer.Exit(code=1) from e
+
+    summary = report.summary()
+    if summary_file is not None:
+        with summary_file.open("a", encoding="utf-8") as f:
+            f.write(summary + "\n")
+    typer.echo(summary)
 
 
 @app.command()

@@ -4,13 +4,13 @@ A weekly recommender for arXiv papers: it ingests new papers in my fields every 
 
 ## Roadmap
 
-**Next phase: 2 — Ranking + dashboard v0.** Phase 1 is complete: the weekly pipeline has run on schedule since 23 Nov 2026 and stores every new paper in the configured categories (about 2,500–3,500 a week).
+**Current phase: 2 — Ranking + dashboard v0.** Phase 1 is complete: the weekly pipeline has run on schedule since 23 Nov 2026. Phase 2 adds embedding-based ranking and the first dashboard; it is built and being reviewed before it joins the weekly run.
 
 | Phase | Overview | Status |
 |---|---|---|
 | 0. Setup | Repo, `uv`, lint, tests, CI, config schema | ✅ Done |
 | 1. Ingestion | arXiv API client, store, watermark, idempotent upserts, weekly GitHub Action (Mondays) | ✅ Done |
-| 2. Ranking + dashboard v0 | Embedding cache, max-similarity scoring, This week and Archive pages | ⏳ Planned |
+| 2. Ranking + dashboard v0 | Embedding cache, calibrated similarity scoring, This week and Archive pages | 🚧 In progress |
 | 3. Evaluation | Backfill, Label page, pooled labels, benchmark, Metrics page | ⏳ Planned |
 | 4. Learning from labels | Re-ranker, learning curve, gated retraining, model registry | ⏳ Planned |
 | 5. ML engineering | FastAPI, Docker, monitoring, Health page | ⏳ Planned |
@@ -22,7 +22,7 @@ A weekly recommender for arXiv papers: it ingests new papers in my fields every 
 Requires [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv sync
+uv sync --all-extras        # extras: embed (sentence-transformers, torch), dashboard (streamlit)
 uv run radar check-config
 uv run pytest
 ```
@@ -57,9 +57,12 @@ The workflow can also be started by hand from the Actions tab (**Weekly pipeline
 Data lives on its own branch, separate from the code, so the stateless CI runner has somewhere to persist it:
 
 ```
-papers/2026-W47.parquet   one file per ISO week of first publication
-state/watermark.json      time of the last successful run
-state/runs.jsonl          one line per run: window, pages, new/updated counts, duration
+papers/2026-W47.parquet        one file per ISO week of first publication
+embeddings/<model>/*.parquet   cached embeddings, same partitions (plus seeds)
+scores/2026-W47.parquet        score, closest seed and profile hash per paper
+seeds/seeds.parquet            seed paper metadata; calibration.json: per-seed score scaling
+state/watermark.json           time of the last successful run
+state/runs.jsonl               one line per run (ingest and score): counts, duration
 ```
 
 Partitioning by publication week means each weekly commit mostly touches the newest file, which keeps the git history small.
@@ -81,9 +84,37 @@ uv run radar ingest --data-dir data                                     # since 
 uv run radar ingest --data-dir data --since 2026-11-01 --until 2026-11-08  # a specific range
 ```
 
+## How ranking works
+
+After ingestion the same workflow runs `radar score`:
+
+1. **Seed papers.** The profile is a list of seed papers in [config.yaml](config.yaml) (15 broad AI/ML papers: Transformer, scaling laws, diffusion, CLIP, SAM, PPO, GCN, sparse autoencoders, ...). Their titles and abstracts are fetched from the arXiv API once and stored in `seeds/seeds.parquet`.
+2. **Embeddings.** Title and abstract of every paper and seed are embedded with [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) (384 dimensions, 512-token context, so most abstracts fit whole) and cached as float16 in `embeddings/`. Only papers not yet in the cache, or with a new version, are embedded, so a weekly run embeds just that week's papers.
+3. **Scores.** Each paper is compared with each seed by cosine similarity and ranked by its best match. Raw similarity favours crowded areas: on real data, 45 of the top 100 papers matched a single seed (Latent Diffusion), because every diffusion paper looks alike to the model. So each seed's similarities are standardized (z-scores) against how stored papers typically relate to that seed. A paper ranks high when it is *unusually* close to some seed, which spreads the top 100 across 13 of the 15 seeds. The calibration is fit once per profile and saved, so scores don't drift from week to week. Similarity to the seed centroid is stored too, as a baseline for the Phase 3 benchmark.
+4. **Profile hash.** Scores carry a hash of the model, the seed versions and the scoring method. Change any of them and the next run rescores everything (from cached embeddings, in seconds); otherwise only weeks with new papers are rewritten.
+
+Scoring all 10,000 stored papers from scratch took under two minutes on a laptop CPU.
+
+```bash
+uv run radar score --data-dir data
+```
+
+## Dashboard
+
+A [Streamlit](https://streamlit.io) app with two pages:
+
+- **This week:** the top papers first stored in a given week, each with its closest seed paper as the reason, its score and the abstract.
+- **Archive:** every stored paper in a sortable table, with text search and week and category filters.
+
+```bash
+uv run streamlit run dashboard/app.py
+```
+
+It reads `data/` (set `RADAR_DATA_DIR` to change), so check out the data branch first. It is local for now; Phase 6 deploys it publicly.
+
 ## Configuration
 
-Edit [config.yaml](config.yaml): arXiv categories, seed papers (by arXiv ID) that define the interest profile, keywords, and ingestion settings (rate limit, retries, lookback and overlap). `uv run radar check-config` validates it.
+Edit [config.yaml](config.yaml): arXiv categories, seed papers (by arXiv ID) that define the interest profile, keywords, the embedding model, the dashboard list size, and ingestion settings (rate limit, retries, lookback and overlap). `uv run radar check-config` validates it.
 
 ## Project layout
 
@@ -94,8 +125,14 @@ src/radar/
 ├── arxiv_client.py   API client: paging, rate limiting, retries, Atom parsing
 ├── store.py          Parquet store, watermark, run log, DuckDB view
 ├── ingest.py         the ingestion run
+├── embed.py          embedding model wrapper and per-week embedding cache
+├── profile.py        seed papers and profile hash
+├── rank.py           calibrated similarity scoring, score files
+├── score.py          the scoring run
+├── dashboard_data.py data loading and filters for the dashboard
 └── cli.py            `radar` command
-tests/                unit and end-to-end tests (no network)
+dashboard/            Streamlit app: app.py, views/ (This week, Archive)
+tests/                unit, end-to-end and dashboard tests (no network, fake embedding model)
 .github/workflows/    ci.yml (lint + tests), weekly.yml (pipeline)
 ```
 

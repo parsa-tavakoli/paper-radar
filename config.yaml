@@ -7,29 +7,70 @@ categories:
   - cs.AI
 
 # Seed papers that define the interest profile, by arXiv ID without version.
-# Starter list from the overview; extend to 8-15 papers across your interests.
+# A paper's score is its similarity to the closest seed, so seeds should cover every area
+# of interest. This profile is deliberately broad: landmark papers across AI/ML.
 seed_papers:
+  # Language models
+  - id: "1706.03762"
+    note: Attention Is All You Need (Transformer)
+  - id: "2001.08361"
+    note: Scaling Laws for Neural Language Models
+  - id: "2203.02155"
+    note: InstructGPT (RLHF)
+  - id: "2201.11903"
+    note: Chain-of-Thought Prompting
+  - id: "2106.09685"
+    note: LoRA (parameter-efficient fine-tuning)
+  # Generative models
+  - id: "2006.11239"
+    note: Denoising Diffusion Probabilistic Models
+  - id: "2112.10752"
+    note: Latent Diffusion Models (Stable Diffusion)
+  # Vision
   - id: "2304.07193"
     note: DINOv2
   - id: "2304.02643"
     note: Segment Anything (SAM)
+  - id: "2103.00020"
+    note: CLIP
+  - id: "2111.06377"
+    note: Masked Autoencoders (MAE)
+  # Reinforcement learning
+  - id: "1707.06347"
+    note: Proximal Policy Optimization (PPO)
+  # Graphs
+  - id: "1609.02907"
+    note: Graph Convolutional Networks
+  # Interpretability
   - id: "2007.04612"
     note: Concept Bottleneck Models
+  - id: "2309.08600"
+    note: Sparse Autoencoders for interpretable features
 
-# Keywords for the BM25 baseline and the re-ranker's keyword feature. Aim for 10-20.
+# Keywords for the BM25 baseline and the re-ranker's keyword feature (Phase 3+).
 keywords:
+  - large language model
+  - transformer
+  - reasoning
+  - fine-tuning
+  - reinforcement learning
+  - diffusion model
+  - generative model
   - self-supervised learning
   - vision transformer
   - segmentation
+  - multimodal
   - foundation model
-  - concept bottleneck
+  - graph neural network
   - interpretability
+  - scaling
 
 ranking:
-  list_size: 10          # papers in the weekly "This week" top list
-  exploration_count: 3   # lower-ranked papers mixed in for unbiased feedback
-  exploration_rank_range: [20, 100]
-  min_ratings_for_reranker: 50
+  list_size: 20          # papers shown by default on the dashboard's "This week" page
+
+embedding:
+  model: BAAI/bge-small-en-v1.5   # Hugging Face model id; changing it re-embeds everything
+  batch_size: 64
 
 ingest:
   request_delay_seconds: 3.0   # arXiv's minimum between requests

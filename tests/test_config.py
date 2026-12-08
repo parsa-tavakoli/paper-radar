@@ -22,7 +22,7 @@ def test_repo_config_is_valid():
 
 def test_defaults_applied():
     cfg = Config.model_validate(minimal())
-    assert cfg.ranking.list_size == 10
+    assert cfg.ranking.list_size == 20
     assert cfg.ingest.request_delay_seconds >= 3.0
 
 
@@ -57,11 +57,9 @@ def test_request_delay_below_arxiv_minimum_rejected():
         Config.model_validate(minimal(ingest={"request_delay_seconds": 1.0}))
 
 
-def test_exploration_range_must_start_below_top_list():
-    with pytest.raises(ValidationError):
-        Config.model_validate(
-            minimal(ranking={"list_size": 30, "exploration_rank_range": [20, 100]})
-        )
+def test_embedding_defaults():
+    cfg = Config.model_validate(minimal())
+    assert cfg.embedding.model == "BAAI/bge-small-en-v1.5"
 
 
 def test_duplicate_keywords_rejected_case_insensitive():

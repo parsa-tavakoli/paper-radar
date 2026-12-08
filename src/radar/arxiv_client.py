@@ -179,15 +179,8 @@ class ArxivClient:
                 self._sleep(wait)
         self._last_request = self._monotonic()
 
-    def _get(self, query: str, start: int) -> str:
+    def _get(self, params: dict[str, Any]) -> str:
         self._wait_for_slot()
-        params = {
-            "search_query": query,
-            "start": start,
-            "max_results": self.page_size,
-            "sortBy": "submittedDate",
-            "sortOrder": "ascending",
-        }
         try:
             resp = self.session.get(API_URL, params=params, timeout=self.timeout_seconds)
         except (requests.ConnectionError, requests.Timeout) as e:
@@ -207,6 +200,15 @@ class ArxivClient:
         base = self.rate_limit_backoff_seconds if error.rate_limited else self.backoff_seconds
         wait = max(base * 2 ** (attempt - 1), error.retry_after or 0.0)
         return min(wait, self.max_backoff_seconds)
+
+    def _search_params(self, query: str, start: int) -> dict[str, Any]:
+        return {
+            "search_query": query,
+            "start": start,
+            "max_results": self.page_size,
+            "sortBy": "submittedDate",
+            "sortOrder": "ascending",
+        }
 
     def fetch_page(self, query: str, start: int) -> ParsedPage:
         """Fetch one page, retrying transient failures with exponential backoff.
@@ -231,7 +233,7 @@ class ArxivClient:
                 )
                 self._sleep(backoff)
             try:
-                page = parse_feed(self._get(query, start))
+                page = parse_feed(self._get(self._search_params(query, start)))
                 if page.entry_count == 0 and start < page.total_results:
                     raise _RetryableError(
                         f"empty page at start={start} of {page.total_results} results"
@@ -260,3 +262,31 @@ class ArxivClient:
             if page.entry_count == 0 or offset >= page.total_results:
                 break
         return FetchResult(papers=papers, skipped=skipped, pages=pages)
+
+    def fetch_ids(self, ids: Sequence[str]) -> list[Paper]:
+        """Fetch specific papers by arXiv ID (latest version), e.g. the profile's seeds.
+
+        Raises ArxivAPIError if any requested ID is not returned.
+        """
+        wanted = list(dict.fromkeys(ids))
+        if not wanted:
+            return []
+        params = {"id_list": ",".join(wanted), "max_results": len(wanted)}
+        last_error: _RetryableError | None = None
+        for attempt in range(self.max_retries + 1):
+            if attempt:
+                assert last_error is not None
+                self._sleep(self._backoff(attempt, last_error))
+            try:
+                page = parse_feed(self._get(params))
+                break
+            except _RetryableError as e:
+                last_error = e
+                log.warning("retry %d/%d fetching ids: %s", attempt + 1, self.max_retries, e)
+        else:
+            raise ArxivAPIError(f"fetching ids failed after retries: {last_error}")
+        found = {p.id: p for p in page.papers}
+        missing = [i for i in wanted if i not in found]
+        if missing:
+            raise ArxivAPIError(f"arXiv returned no paper for: {', '.join(missing)}")
+        return [found[i] for i in wanted]

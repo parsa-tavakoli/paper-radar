@@ -65,3 +65,41 @@ def fixture_text():
         return (FIXTURES / name).read_text(encoding="utf-8")
 
     return _read
+
+
+class FakeEmbedder:
+    """Bag-of-words hashed into a few dimensions: similar texts get similar vectors."""
+
+    name = "fake-model"
+    dim = 32
+
+    def __init__(self):
+        self.encoded: list[str] = []
+
+    def paper_text(self, title: str, abstract: str) -> str:
+        return f"{title} {abstract}"
+
+    def encode(self, texts):
+        import zlib
+
+        import numpy as np
+
+        self.encoded.extend(texts)
+        out = np.zeros((len(texts), self.dim), dtype=np.float32)
+        for i, t in enumerate(texts):
+            for word in t.lower().split():
+                out[i, zlib.crc32(word.strip(".,").encode()) % self.dim] += 1.0
+        norms = np.linalg.norm(out, axis=1, keepdims=True)
+        return out / np.where(norms == 0, 1, norms)
+
+
+class FakeIdFetcher:
+    """Stands in for ArxivClient.fetch_ids, serving papers from a dict."""
+
+    def __init__(self, papers: dict):
+        self.papers = papers
+        self.requested: list[list[str]] = []
+
+    def fetch_ids(self, ids):
+        self.requested.append(list(ids))
+        return [self.papers[i] for i in ids]

@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from radar.models import ARXIV_ID_RE
 
@@ -34,21 +33,14 @@ class SeedPaper(_Strict):
 
 
 class RankingConfig(_Strict):
-    list_size: int = Field(10, ge=1, le=100)
-    exploration_count: int = Field(3, ge=0)
-    exploration_rank_range: tuple[int, int] = (20, 100)
-    min_ratings_for_reranker: int = Field(50, ge=0)
+    list_size: int = Field(20, ge=1, le=500)  # papers shown by default on "This week"
 
-    @model_validator(mode="after")
-    def _check_ranges(self) -> Self:
-        lo, hi = self.exploration_rank_range
-        if not 0 < lo < hi:
-            raise ValueError("exploration_rank_range must be [low, high] with 0 < low < high")
-        if lo <= self.list_size:
-            raise ValueError("exploration_rank_range must start below the top list_size papers")
-        if self.exploration_count > hi - lo:
-            raise ValueError("exploration_count is larger than the exploration rank range")
-        return self
+
+class EmbeddingConfig(_Strict):
+    # Hugging Face model id. bge-small reads up to 512 tokens (MiniLM stops at 256, shorter
+    # than many abstracts) and runs comfortably on CPU.
+    model: str = "BAAI/bge-small-en-v1.5"
+    batch_size: int = Field(64, ge=1, le=1024)
 
 
 class IngestConfig(_Strict):
@@ -74,6 +66,7 @@ class Config(_Strict):
     seed_papers: list[SeedPaper] = Field(min_length=1)
     keywords: list[str] = Field(default_factory=list)
     ranking: RankingConfig = RankingConfig()
+    embedding: EmbeddingConfig = EmbeddingConfig()
     ingest: IngestConfig = IngestConfig()
 
     @field_validator("categories")
