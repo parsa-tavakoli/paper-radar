@@ -6,13 +6,14 @@ import re
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from radar.models import ARXIV_ID_RE
 
 DEFAULT_CONFIG_PATH = Path("config.yaml")
 
 CATEGORY_RE = re.compile(r"^[a-z\-]+(\.[A-Za-z\-]+)?$")
+ISO_WEEK_RE = re.compile(r"^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$")
 
 
 class _Strict(BaseModel):
@@ -61,6 +62,33 @@ class IngestConfig(_Strict):
     chunk_days: int = Field(7, ge=1, le=31)
 
 
+class EvalConfig(_Strict):
+    """The offline benchmark (Phase 3). Changing these after labeling starts changes the pool."""
+
+    # Consecutive ISO weeks of v1 publication, backfilled into a separate, frozen store.
+    first_week: str = "2026-W38"
+    n_weeks: int = Field(10, ge=2, le=52)
+    # The last `test_weeks` weeks are held out: methods are chosen on the earlier weeks
+    # and scored on these once, at the end.
+    test_weeks: int = Field(4, ge=1)
+    pool_depth: int = Field(20, ge=10, le=100)  # each ranker's top-k goes into the pool
+    random_per_week: int = Field(15, ge=0, le=200)  # plus a random sample, for the base rate
+    seed: int = 13
+
+    @field_validator("first_week")
+    @classmethod
+    def _valid_week(cls, v: str) -> str:
+        if not ISO_WEEK_RE.match(v):
+            raise ValueError(f"not an ISO week like 2026-W38: {v!r}")
+        return v
+
+    @model_validator(mode="after")
+    def _split(self) -> EvalConfig:
+        if self.test_weeks >= self.n_weeks:
+            raise ValueError("test_weeks must be smaller than n_weeks")
+        return self
+
+
 class Config(_Strict):
     categories: list[str] = Field(min_length=1)
     seed_papers: list[SeedPaper] = Field(min_length=1)
@@ -68,6 +96,7 @@ class Config(_Strict):
     ranking: RankingConfig = RankingConfig()
     embedding: EmbeddingConfig = EmbeddingConfig()
     ingest: IngestConfig = IngestConfig()
+    eval: EvalConfig = EvalConfig()
 
     @field_validator("categories")
     @classmethod

@@ -82,3 +82,12 @@ ingest:
   initial_lookback_days: 7     # first run, when no watermark exists yet
   overlap_days: 7              # re-fetch before the watermark to catch late announcements
   chunk_days: 7                # long gaps are fetched in windows of this size
+
+# Offline benchmark (Phase 3): 10 past weeks, the last 4 held out as the test set.
+eval:
+  first_week: 2026-W38
+  n_weeks: 10
+  test_weeks: 4
+  pool_depth: 20
+  random_per_week: 15
+  seed: 13

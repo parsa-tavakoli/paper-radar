@@ -12,6 +12,8 @@ st.set_page_config(page_title="Paper Radar", page_icon="📡", layout="wide")
 pages = [
     st.Page("views/this_week.py", title="This week", icon="📡", default=True),
     st.Page("views/archive.py", title="Archive", icon="🗂️"),
+    st.Page("views/metrics.py", title="Model & metrics", icon="📊"),
+    st.Page("views/label.py", title="Label", icon="🏷️"),
 ]
 nav = st.navigation(pages)
 

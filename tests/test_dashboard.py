@@ -124,3 +124,59 @@ def test_missing_data_shows_instructions(tmp_path, monkeypatch):
     st.cache_data.clear()
     at = run_app()
     assert any("git worktree add data origin/data" in i.value for i in at.info)
+
+
+# ---- Phase 3 pages --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def eval_files(tmp_path, monkeypatch):
+    import json
+
+    from test_evaluation import NOW as EVAL_NOW
+    from test_evaluation import labeled_setup
+
+    from radar.evaluation.benchmark import run_benchmark
+    from radar.evaluation.pool import write_pool
+
+    cfg, rankings, pool, labels = labeled_setup(tmp_path / "cache")
+    eval_dir = tmp_path / "eval"
+    write_pool(eval_dir, pool)
+    results = run_benchmark(cfg, rankings, pool, labels, now=EVAL_NOW)
+    (eval_dir / "results.json").write_text(json.dumps(results))
+    monkeypatch.setenv("RADAR_EVAL_DIR", str(eval_dir))
+    monkeypatch.setenv("RADAR_DATA_DIR", str(tmp_path / "no-data"))
+    return eval_dir, pool
+
+
+def test_label_page_rates_papers_in_pool_order(eval_files):
+    from radar.evaluation.pool import read_labels
+
+    eval_dir, pool = eval_files
+    at = run_app("views/label.py")
+    assert at.title[0].value == "Label"
+    first = min(pool, key=lambda r: r["position"])
+    assert any(first["title"] in m.value for m in at.markdown)
+
+    next(b for b in at.button if b.label.startswith("2 ·")).click().run()
+    assert read_labels(eval_dir) == {first["id"]: 2}
+    assert not any(first["title"] in m.value for m in at.markdown)  # moved on
+
+    next(b for b in at.button if b.label.startswith("←")).click().run()
+    assert any(first["title"] in m.value for m in at.markdown)  # back to re-rate
+    next(b for b in at.button if b.label.startswith("0 ·")).click().run()
+    assert read_labels(eval_dir) == {first["id"]: 0}
+
+
+def test_metrics_page_shows_tuning_results_and_hides_test(eval_files):
+    at = run_app("views/metrics.py")
+    assert at.title[0].value == "Model & metrics"
+    assert len(at.dataframe) == 1
+    assert "bge-small:max-z" in at.dataframe[0].value["Method"].tolist()
+    assert any("stay hidden" in c.value for c in at.caption)
+
+
+def test_metrics_and_label_pages_without_files(tmp_path, monkeypatch):
+    monkeypatch.setenv("RADAR_EVAL_DIR", str(tmp_path / "empty"))
+    assert any("radar eval pool" in i.value for i in run_app("views/label.py").info)
+    assert any("radar eval benchmark" in i.value for i in run_app("views/metrics.py").info)

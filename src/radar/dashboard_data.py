@@ -27,6 +27,11 @@ def config_path() -> Path:
     return Path(os.environ.get("RADAR_CONFIG", "config.yaml"))
 
 
+def eval_dir() -> Path:
+    """Pool, labels and benchmark results (Phase 3)."""
+    return Path(os.environ.get("RADAR_EVAL_DIR", "eval"))
+
+
 def seed_labels(store: Store, config: Path) -> dict[str, str]:
     """Display name per seed ID: the note from config.yaml, else the stored title."""
     labels: dict[str, str] = {}

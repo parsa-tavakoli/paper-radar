@@ -4,18 +4,19 @@ A weekly recommender for arXiv papers: it ingests new papers in my fields every 
 
 ## Roadmap
 
-**Next phase: 3 — Evaluation.** Phases 1 and 2 are complete: every Monday the pipeline ingests the week's new papers and ranks them against the seed papers (scoring has run on GitHub since 8 Dec 2026), and the dashboard shows the results.
+**Current phase: 3 — Evaluation.** Phases 1 and 2 are complete: every Monday the pipeline ingests the week's new papers and ranks them against the seed papers, and the dashboard shows the results. Phase 3 measures how good that ranking is: the benchmark tooling is built and the hand-labeling is under way.
 
 | Phase | Overview | Status |
 |---|---|---|
 | 0. Setup | Repo, `uv`, lint, tests, CI, config schema | ✅ Done |
 | 1. Ingestion | arXiv API client, store, watermark, idempotent upserts, weekly GitHub Action (Mondays) | ✅ Done |
 | 2. Ranking + dashboard v0 | Embedding cache, calibrated similarity scoring, This week and Archive pages | ✅ Done |
-| 3. Evaluation | Backfill, Label page, pooled labels, benchmark, Metrics page | ⏳ Planned |
+| 3. Evaluation | Backfill, Label page, pooled labels, benchmark, Metrics page | 🚧 In progress |
 | 4. Learning from labels | Re-ranker, learning curve, gated retraining, model registry | ⏳ Planned |
 | 5. ML engineering | FastAPI, Docker, monitoring, Health page | ⏳ Planned |
 | 6. Go public + polish | Deployed public dashboard, README, architecture diagram, demo GIF | ⏳ Planned |
 | Optional | BERTopic Trends page | ⏳ Planned |
+| Optional | Local LLM-as-judge: open models via Ollama, validated against human labels | ⏳ Planned |
 
 ## Quickstart
 
@@ -101,10 +102,12 @@ uv run radar score --data-dir data
 
 ## Dashboard
 
-A [Streamlit](https://streamlit.io) app with two pages:
+A [Streamlit](https://streamlit.io) app with four pages:
 
 - **This week:** the top papers first stored in a given week, each with its closest seed paper as the reason, its score and the abstract.
 - **Archive:** every stored paper in a sortable table, with text search and week and category filters.
+- **Model & metrics:** the benchmark results (see below).
+- **Label:** rate the benchmark pool, one paper at a time, with the keys 0, 1 and 2. Local only.
 
 ```bash
 uv run streamlit run dashboard/app.py
@@ -112,9 +115,31 @@ uv run streamlit run dashboard/app.py
 
 It reads `data/` (set `RADAR_DATA_DIR` to change), so check out the data branch first. It is local for now; Phase 6 deploys it publicly.
 
+## How the ranking is evaluated
+
+"The top of the list looks sensible" is not a measurement, so Phase 3 builds an offline benchmark:
+
+1. **Frozen benchmark weeks.** `radar eval backfill` loads 10 past weeks (2026-W38 to W47, about 30,000 papers) into a separate store, `data/eval/`. Each week is fetched once, so the weekly pipeline never changes what is being measured.
+2. **Seven rankers**, all scoring the same weeks:
+   - `bm25`: keyword search with the config keywords, no ML. The floor to beat.
+   - `bge-small:centroid`, `bge-small:max`, `bge-small:max-z`: the production model with three scoring rules (mean of the seeds, closest seed, closest seed standardized). The last one is production.
+   - `minilm:max-z`, `specter:max-z`: a smaller general model and [SPECTER](https://huggingface.co/sentence-transformers/allenai-specter), trained on scientific papers and their citations.
+   - `rrf`: reciprocal rank fusion of BM25, bge-small and SPECTER.
+3. **Pooling.** Rating 3,000 papers a week is impossible, so each week's pool is every ranker's top 20 plus 15 random papers ([TREC-style pooling](https://trec.nist.gov/)). The random sample estimates how many relevant papers a week has at all. The pool is shuffled and stores no ranker names or scores, so ratings can't favour a method.
+4. **Labels.** Every pool paper is rated by hand on the Label page: 0 not relevant, 1 somewhat, 2 very relevant, using one written rule shown on the page. Ratings go to [eval/labels.csv](eval/labels.csv).
+5. **Metrics.** Per week: nDCG@10 (graded, rewards very relevant papers at the top), P@10 and R@20. Means over weeks come with bootstrap 95% intervals, and each method's difference to production with a paired bootstrap interval.
+6. **Held-out test weeks.** Methods are compared on the first 6 weeks. The last 4 are scored once, after the choice (`radar eval benchmark --final`), so the reported result isn't tuned to the data it is reported on.
+
+```bash
+uv run radar eval backfill     # once: fetch the benchmark weeks
+uv run radar eval pool         # embed with all three models, build the pool to label
+uv run radar eval status       # labeling progress
+uv run radar eval benchmark    # metrics on the labeled tuning weeks -> eval/results.json
+```
+
 ## Configuration
 
-Edit [config.yaml](config.yaml): arXiv categories, seed papers (by arXiv ID) that define the interest profile, keywords, the embedding model, the dashboard list size, and ingestion settings (rate limit, retries, lookback and overlap). `uv run radar check-config` validates it.
+Edit [config.yaml](config.yaml): arXiv categories, seed papers (by arXiv ID) that define the interest profile, keywords, the embedding model, the dashboard list size, the benchmark weeks and pool size (`eval`), and ingestion settings (rate limit, retries, lookback and overlap). `uv run radar check-config` validates it.
 
 ## Project layout
 
@@ -130,8 +155,10 @@ src/radar/
 ├── rank.py           calibrated similarity scoring, score files
 ├── score.py          the scoring run
 ├── dashboard_data.py data loading and filters for the dashboard
-└── cli.py            `radar` command
-dashboard/            Streamlit app: app.py, views/ (This week, Archive)
+├── evaluation/       Phase 3: backfill, rankers (BM25, embeddings, fusion), pool and labels, benchmark
+└── cli.py            `radar` command (`radar eval ...` for the benchmark)
+dashboard/            Streamlit app: app.py, views/ (This week, Archive, Model & metrics, Label)
+eval/                 benchmark pool, hand labels, results.json
 tests/                unit, end-to-end and dashboard tests (no network, fake embedding model)
 .github/workflows/    ci.yml (lint + tests), weekly.yml (pipeline)
 ```
